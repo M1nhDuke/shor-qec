@@ -7,7 +7,6 @@ stabilizers either naively (one bare ancilla) or Shor-style (a verified cat stat
 with the syndrome repeated until two rounds agree (at most 3 rounds).
 """
 from functools import reduce
-from math import sqrt
 
 from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 from qiskit.circuit.classical import expr
@@ -247,20 +246,3 @@ def malignant_faults(basis, cat, faults):
     """The (location, Pauli) pairs in `faults` that, injected alone, cause an accepted logical error."""
     result = SIM.run([cycle_circuit(basis, cat, SingleFault(i, P)) for i, P in faults], shots=4).result()
     return [f for k, f in enumerate(faults) if tally(result.get_counts(k), postselect=True)[1]]
-
-
-def logical_error_rate(build, shots, seed=0, postselect=False):
-    """Mean failure rate over |0> and |+> inputs: (rate, standard error, acceptance, failures).
-
-    `build(basis)` returns the circuit for basis "0" or "+".
-    """
-    rates, variances, accepted, fails = [], [], 0, 0
-    for i, basis in enumerate("0+"):
-        # Aer seeds shot k with seed + k, so seeds must be spaced by more than `shots`
-        counts = SIM.run(build(basis), shots=shots, seed_simulator=(2 * seed + i) * 10**8).result().get_counts()
-        acc, f = tally(counts, postselect)
-        r = f / acc
-        rates.append(r)
-        variances.append(r * (1 - r) / acc)
-        accepted, fails = accepted + acc, fails + f
-    return sum(rates) / 2, sqrt(sum(variances)) / 2, accepted / (2 * shots), fails

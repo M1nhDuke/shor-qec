@@ -1,6 +1,5 @@
 """Shor's 9-qubit code in Cirq (levels 1 and 2), written independently of shor_qiskit as a cross-check."""
 import cirq
-import numpy as np
 import sympy
 
 BLOCKS = [(0, 1, 2), (3, 4, 5), (6, 7, 8)]
@@ -54,12 +53,11 @@ def ec_circuit(prep=None, error_ops=()):
     return c
 
 
+def code_capacity_circuit(basis, p):
+    """Level 2: depolarizing noise at rate p (X, Y, Z each p/3) on each data qubit, everything else ideal."""
+    return ec_circuit(cirq.H if basis == "+" else None, cirq.depolarize(p).on_each(*D))
+
+
 def run(circuit, shots, seed=0):
+    """The `out` bit of every shot (1 = logical failure)."""
     return cirq.Simulator(seed=seed).run(circuit, repetitions=shots).measurements["out"][:, 0]
-
-
-def code_capacity_rate(p, shots, seed=0):
-    """Level 2 failure rate, mean over |0> and |+> inputs: (rate, standard error)."""
-    rates = [run(ec_circuit(prep, cirq.depolarize(p).on_each(*D)), shots, seed + i).mean()
-             for i, prep in enumerate((None, cirq.H))]
-    return float(np.mean(rates)), float(np.sqrt(sum(r * (1 - r) / shots for r in rates)) / 2)
