@@ -21,7 +21,9 @@ X_CHECKS = [range(0, 6), range(3, 9)]                        # locate the block 
 TWO_QUBIT_PAULIS = [a + b for a in "IXYZ" for b in "IXYZ" if a + b != "II"]
 FAULTS = {"data": ["X", "Y", "Z"], "1q": ["X", "Y", "Z"], "2q": TWO_QUBIT_PAULIS,
           "reset": ["X"], "meas": ["X"]}
-SIM = AerSimulator(method="stabilizer")
+# One thread: on these small control-flow circuits Aer's own shot/experiment threading is slower
+# than serial (measured), so parallelism is done with worker processes instead (see sweep.py).
+SIM = AerSimulator(method="stabilizer", max_parallel_threads=1)
 
 ENCODER = QuantumCircuit(9, name="encode")
 ENCODER.cx(0, 3)
@@ -241,15 +243,22 @@ def tally(counts, postselect=False):
     return accepted, failures
 
 
+def malignant_faults(basis, cat, faults):
+    """The (location, Pauli) pairs in `faults` that, injected alone, cause an accepted logical error."""
+    result = SIM.run([cycle_circuit(basis, cat, SingleFault(i, P)) for i, P in faults], shots=4).result()
+    return [f for k, f in enumerate(faults) if tally(result.get_counts(k), postselect=True)[1]]
+
+
 def logical_error_rate(build, shots, seed=0, postselect=False):
     """Mean failure rate over |0> and |+> inputs: (rate, standard error, acceptance, failures).
 
     `build(basis)` returns the circuit for basis "0" or "+".
     """
-    result = SIM.run([build("0"), build("+")], shots=shots, seed_simulator=seed).result()
     rates, variances, accepted, fails = [], [], 0, 0
-    for i in range(2):
-        acc, f = tally(result.get_counts(i), postselect)
+    for i, basis in enumerate("0+"):
+        # Aer seeds shot k with seed + k, so seeds must be spaced by more than `shots`
+        counts = SIM.run(build(basis), shots=shots, seed_simulator=(2 * seed + i) * 10**8).result().get_counts()
+        acc, f = tally(counts, postselect)
         r = f / acc
         rates.append(r)
         variances.append(r * (1 - r) / acc)
